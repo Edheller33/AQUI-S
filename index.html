@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'unsafe-inline';script-src 'self' 'unsafe-inline'">
+<link rel="manifest" href="manifest.json">
+<title>Aquí S</title>
+<style>
+:root{--bg:#10181f;--fg:#f4f7f5;--pn:#1d2a35;--ac:#ffb000}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 12px 90px;text-align:center}
+button,select,input{font:inherit;color:var(--fg);background:var(--pn);border:1px solid #8886;border-radius:12px;padding:12px;min-height:var(--bh,48px)}
+#pocket{position:fixed;inset:0;z-index:9;background:#000;color:#777;display:flex;flex-direction:column;justify-content:center;font-size:2rem;touch-action:manipulation}#pocket[hidden]{display:none}
+button.p{background:var(--ac);color:#000;font-weight:700}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
+nav button{flex:1;padding:8px}
+section{display:none}section.on{display:block}
+#arrow{width:var(--as,70vw);max-width:100%;max-height:45vh;fill:var(--ac)}
+#dist{font-size:4rem;font-weight:800;margin:0;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1;min-width:0}
+.item{background:var(--pn);border-radius:12px;padding:8px;margin:8px 0;text-align:left}
+canvas{width:100%;height:60vh;background:var(--pn);border-radius:12px;touch-action:none}
+label{display:block;margin:10px 0;text-align:left}label>*{width:100%}
+body.night .e,body.night canvas{filter:grayscale(1) sepia(1) hue-rotate(-50deg) saturate(8) brightness(.7)}
+.carbon{background-image:repeating-linear-gradient(45deg,#0004 0 3px,transparent 3px 6px),repeating-linear-gradient(-45deg,#fff1 0 3px,transparent 3px 6px)}
+</style>
+</head>
+<body>
+<p id="gps" role="status">Toca «Activar GPS y brújula».</p>
+
+<section id="go" class="on">
+<button class="p" id="start">Activar GPS y brújula</button>
+<h2 id="name">Sin destino</h2>
+<svg id="arrow" viewBox="0 0 100 100" aria-label="Flecha al destino"><path/></svg>
+<p id="dist">—</p>
+<p id="info"></p>
+<div class="row"><button class="p" id="pin">Marcar aquí</button><button id="rec">Grabar rastro</button></div>
+<div class="row"><button id="back">Desandar mi rastro</button><button id="share">Compartir pin</button></div>
+<p id="stats"></p><button id="pk">Modo bolsillo (ahorra batería)</button>
+</section>
+
+<section id="list">
+<div class="row"><button id="coord">Añadir por coordenadas</button></div>
+<div id="pins"></div>
+</section>
+
+<section id="map">
+<p>Norte arriba. Toca para crear un pin.</p>
+<canvas id="cv"></canvas>
+<div class="row"><button id="zo">Alejar</button><button id="zi">Acercar</button><button id="clear">Borrar rastro</button></div>
+<div class="row"><button id="center">Centrar</button><button id="rev">Invertir rastro</button></div>
+<div class="row"><button id="gin">Importar GPX/KML</button><button id="gout">Exportar GPX</button></div>
+<input type="file" id="gfile" accept=".gpx,.kml" hidden>
+</section>
+
+<section id="cfg">
+<label>Tema<select id="theme"></select></label>
+<label>Color de la flecha<input type="color" id="ac"></label>
+<label>Forma de la flecha<select id="shape"></select></label>
+<label>Tamaño de la flecha<input type="range" id="size" min="30" max="95"></label>
+<label>Tamaño del texto<input type="range" id="font" min="14" max="24"></label>
+<label>Migas del rastro<select id="crumb"></select></label>
+<label>Vibración<select id="hap"><option value="40">Suave</option><option value="200">Fuerte</option><option value="0">Apagada</option></select></label>
+<label>Ajuste de brújula en grados<input type="number" id="adj" min="-30" max="30"></label>
+<div class="row"><button id="exp">Guardar respaldo</button><button id="imp">Restaurar</button></div>
+<label>Color de fondo<input type="color" id="c-bg"></label>
+<label>Color de texto<input type="color" id="c-fg"></label>
+<label>Color de botones y tarjetas<input type="color" id="c-pn"></label>
+<label>Alto de los botones<input type="range" id="bh" min="48" max="80"></label>
+<label>Cambiar el texto de<select id="tsel"></select></label>
+<div class="row"><button id="tedit">Editar texto</button><button id="reset">Restablecer diseño</button></div>
+<input type="file" id="file" accept=".json" hidden>
+</section>
+
+<div id="pocket" hidden><p id="pn"></p><p id="pd"></p><p>Doble toque para salir</p></div>
+<nav><button data-v="go">Flecha</button><button data-v="list">Pines</button><button data-v="map">Rastro</button><button data-v="cfg">Ajustes</button></nav>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('aqs-'+k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('aqs-'+k,JSON.stringify(v))}catch{alert('No se pudo guardar. Haz un respaldo y libera espacio.')}};
+const okP=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
+const list=k=>{const v=load(k,[]);return Array.isArray(v)?v.filter(okP):[]};
+let pins=list('pins'),trail=list('trail'),target=load('target',null),avg=null,pan={lat:0,lon:0};
+const cfg=Object.assign({theme:'Noche azul',ac:'#ffb000',shape:'Clásica',size:70,font:16,crumb:0,hap:'40',adj:0,bh:48,col:{},txt:{}},load('cfg',{}));
+cfg.col||={};cfg.txt||={};
+let me=null,head=null,compass=false,rec=load('rec',false),backI=null,zoom=2,arrived=false,watch=null,lock=null;
+
+const THEMES={'Noche azul':['#10181f','#f4f7f5','#1d2a35','#ffb000'],Blizzard:['#eaf4fb','#0b2233','#fff','#0077c8'],Ember:['#1c0b05','#ffe9dc','#35170c','#ff6a21'],Nature:['#10200f','#eef6e8','#1f3a1c','#8fd14f'],Sunny:['#fff4bf','#2b2100','#fffbe6','#e07800'],Carbono:['#151515','#eee','#262626','#d8d8d8'],'Nocturno rojo':['#000','#e00000','#160000','#c00000'],AMOLED:['#000','#fff','#0d0d0d','#00d9a5'],Desierto:['#e8d3ad','#2d1b0e','#f5e6c8','#a63d1f'],Océano:['#032b35','#e3fbff','#07434f','#2ee6d6']};
+const SHAPES={'Clásica':'M50 4 86 92 50 72 14 92Z',Bloque:'M50 4 92 48H68V96H32V48H8Z',Aguja:'M50 2 63 98 50 86 37 98Z',Chevrón:'M50 12 94 62 78 78 50 46 22 78 6 62Z',Doble:'M50 4 85 40H15ZM50 44 85 80H15Z',Triángulo:'M50 6 96 90H4Z'};
+for(const w of [18,26,34,42])for(const n of [52,64,76,88])SHAPES[`Punta ${w}·${n}`]=`M50 4 ${50+w} 92 50 ${n} ${50-w} 92Z`;
+for(const h of [22,33,44])for(const t of [7,14,21])SHAPES[`Con cola ${h}·${t}`]=`M50 4 ${50+h} 48H${50+t}V96H${50-t}V48H${50-h}Z`;
+const CRUMBS=['●','■','▲','◆','★','✚','✖','👣','🍞','🐾'];
+const ICONS=['📍','🚗','⛺','🎣','🌳','🏁','🚩','🏪','🔭','🏖️','🥾','🚲','⛵','💧','🔥','⚠️','🏠','🅿️','🌉','⛰️','🍽️','👤','🛣️','🪧','🐟','🍄','🌵','🌲','🪨','⛲','⛏️','🕳️','🐍','🐕','🐄','🌽','🏥','⛽','🚌','🏍️','🛶','📷','⭐','❤️','❌','✅'];
+
+const rad=x=>x*Math.PI/180;
+function dist(a,b){const h=Math.sin(rad(b.lat-a.lat)/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lon-a.lon)/2)**2;return 12742000*Math.asin(Math.sqrt(h))}
+function bearing(a,b){const d=rad(b.lon-a.lon),p=rad(a.lat),q=rad(b.lat);return (Math.atan2(Math.sin(d)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(d))*180/Math.PI+360)%360}
+const fmt=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
+const time=(m,v)=>{const t=Math.ceil(m/1000/v*60);return t<60?t+' min':Math.floor(t/60)+' h '+t%60+' min'};
+
+function goal(){
+ if(backI===null)return pins.find(p=>p.id===target);
+ while(me&&backI>0&&dist(me,trail[backI])<Math.max(10,Math.min(me.acc,20)))backI--;
+ return {...trail[backI],name:backI?'Desandando tu rastro':'Inicio del rastro'};
+}
+function paint(){
+ const g=goal();$('name').textContent=g?(g.icon||'')+' '+g.name:'Sin destino';
+ if(!g||!me){$('dist').textContent='—';$('info').textContent=g?'Esperando posición':'Marca un pin o elige uno.';$('arrow').style.opacity=.2;return}
+ const d=dist(me,g),b=bearing(me,g),h=compass?head:me.course;
+ $('dist').textContent=fmt(d);
+ $('arrow').style.opacity=h==null?.2:1;
+ $('arrow').style.transform=`rotate(${b-(h??0)}deg)`;
+ const near=d<Math.max(10,me.acc);
+ $('info').textContent=(near?'Estás dentro del margen de error del destino. ':'')+`Rumbo ${Math.round(b)}°`+(h==null?' (sin brújula: camina para orientarte)':compass?'':' (según tu avance)')+`. En línea recta: a pie ${time(d,4.5)}, bici ${time(d,15)}, bus ${time(d,20)}, auto ${time(d,40)}.`;
+ if(near&&!arrived&&+cfg.hap)navigator.vibrate?.(+cfg.hap);
+ arrived=near;
+}
+function draw(){
+ const c=$('cv'),w=c.width=c.clientWidth,h=c.height=c.clientHeight;if(!w)return;
+ const x=c.getContext('2d'),base=me||trail.at(-1)||pins[0],o=base&&{lat:base.lat+pan.lat,lon:base.lon+pan.lon};
+ if(!o){x.fillStyle=getComputedStyle(document.body).color;x.fillText('Aún no hay posición.',20,30);return}
+ const k=zoom*111320/1000,xy=p=>[w/2+(p.lon-o.lon)*Math.cos(rad(o.lat))*k,h/2-(p.lat-o.lat)*k];
+ c.toGeo=(px,py)=>({lat:o.lat-(py-h/2)/k,lon:o.lon+(px-w/2)/(k*Math.cos(rad(o.lat)))});
+ x.textAlign='center';x.textBaseline='middle';x.strokeStyle=x.fillStyle=cfg.ac;x.lineWidth=2;
+ x.beginPath();trail.forEach((p,i)=>x[i&&!p.gap?'lineTo':'moveTo'](...xy(p)));x.stroke();
+ x.font='14px system-ui';trail.forEach((p,i)=>i%3||x.fillText(CRUMBS[cfg.crumb],...xy(p)));
+ x.font='24px system-ui';pins.forEach(p=>x.fillText(p.icon,...xy(p)));
+ if(me){const [a,b]=xy(me);x.beginPath();x.arc(a,b,8,0,7);x.fill();x.strokeStyle=getComputedStyle(document.body).color;x.stroke()}
+ x.fillStyle=getComputedStyle(document.body).color;x.font='13px system-ui';x.fillText('N ↑   '+fmt(100/zoom)+' = 100 px',w/2,16);
+}
+let gap=true;
+function onPos({coords:c}){
+ if(!okP({lat:c.latitude,lon:c.longitude}))return;
+ me={lat:c.latitude,lon:c.longitude,acc:c.accuracy,course:c.speed>.7&&Number.isFinite(c.heading)?c.heading:null,t:Date.now()};
+ avg?.push(me);
+ $('gps').textContent=`Precisión GPS: ±${Math.round(me.acc)} m (${me.acc<=10?'buena':me.acc<=30?'regular':'mala'})`;
+ const last=trail.at(-1);
+ if(rec&&me.acc<=30&&(gap||!last||dist(last,me)>=Math.max(5,me.acc/2))){trail.push({lat:me.lat,lon:me.lon,gap});gap=false;save('trail',trail)}
+ paint();draw();
+}
+function orient(e){
+ if(!e.absolute||e.alpha==null)return;
+ const h=(360-e.alpha+(screen.orientation?.angle||0)+ +cfg.adj+360)%360;
+ head=compass?(head+((h-head+540)%360-180)*.25+360)%360:h;compass=true;paint();
+}
+async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch{}}
+$('start').onclick=()=>{
+ if(!navigator.geolocation)return alert('Este navegador no tiene GPS.');
+ addEventListener('deviceorientationabsolute',orient);
+ if(watch===null)watch=navigator.geolocation.watchPosition(onPos,e=>{if(e.code===1)me=null;$('gps').textContent=e.code===1?'Permiso de ubicación denegado. Actívalo en el navegador.':'Sin señal GPS. Busca cielo abierto.'+(me?' Se conserva tu última posición.':'');paint()},{enableHighAccuracy:true,maximumAge:2000});
+ $('gps').textContent='Buscando satélites. Sin internet puede tardar varios minutos.';awake();$('start').hidden=true;
+};
+document.onvisibilitychange=()=>{if(document.hidden)gap=rec||gap;else if(watch!==null)awake()};
+
+function addPin(p){
+ const name=prompt('Nombre del pin','Pin '+(pins.length+1));if(!name)return;
+ const pin={id:Date.now(),name:name.slice(0,60),icon:'📍',lat:p.lat,lon:p.lon,acc:p.acc};
+ pins.push(pin);save('pins',pins);choose(pin.id);renderPins();
+}
+function choose(id){target=id;backI=null;arrived=false;save('target',id);paint()}
+function renderPins(){
+ $('pins').replaceChildren(...(pins.length?pins.map(p=>{
+  const el=document.createElement('div'),r=document.createElement('div'),t=document.createElement('strong'),s=document.createElement('select');
+  el.className='item';r.className='row';t.textContent=p.name+(me?' · '+fmt(dist(me,p)):'')+(p.acc?` · guardado ±${Math.round(p.acc)} m`:'');
+  s.className='e';s.ariaLabel='Icono';ICONS.forEach(i=>s.add(new Option(i,i,0,i===p.icon)));s.onchange=()=>{p.icon=s.value;save('pins',pins);paint()};
+  const btn=(txt,fn)=>{const b=document.createElement('button');b.textContent=txt;b.onclick=fn;return b};
+  r.append(s,btn('Ir',()=>{choose(p.id);show('go')}),btn('Renombrar',()=>{const n=prompt('Nuevo nombre',p.name);if(n){p.name=n.slice(0,60);save('pins',pins);renderPins();paint()}}),btn('Borrar',()=>{if(confirm('¿Borrar '+p.name+'?')){pins=pins.filter(q=>q!==p);save('pins',pins);renderPins();paint()}}));
+  el.append(t,r);return el}):[document.createTextNode('Todavía no hay pines. Marca el primero desde Flecha.')]));
+}
+function show(v){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===v));if(v==='list')renderPins();if(v==='map')draw()}
+document.querySelector('nav').onclick=e=>e.target.dataset.v&&show(e.target.dataset.v);
+
+$('pin').onclick=()=>{
+ if(!me||Date.now()-me.t>30000)return alert('Aún no hay una posición GPS reciente.');
+ if(avg)return;avg=[me];$('pin').disabled=true;$('pin').textContent='Quédate quieto… 10 s';
+ setTimeout(()=>{
+  let W=0,lat=0,lon=0;for(const p of avg){const w=1/Math.max(1,p.acc)**2;W+=w;lat+=p.lat*w;lon+=p.lon*w}
+  const acc=avg.map(p=>p.acc).sort((x,y)=>x-y)[avg.length>>1];avg=null;$('pin').disabled=false;label();
+  if(acc<=25||confirm(`La precisión es de ±${Math.round(acc)} m. ¿Marcar de todos modos?`))addPin({lat:lat/W,lon:lon/W,acc});
+ },10000);
+};
+$('coord').onclick=()=>{const v=prompt('Latitud, longitud (ej. 20.6736, -103.344)');if(!v)return;const [a,b]=v.split(',').map(Number);Math.abs(a)<=90&&Math.abs(b)<=180?addPin({lat:a,lon:b}):alert('Coordenadas no válidas.')};
+$('rec').onclick=()=>{rec=!rec;gap=true;backI=null;save('rec',rec);label();if(rec&&watch===null)$('start').click();paint()};
+$('back').onclick=()=>{if(!me||trail.length<2)return alert('Necesitas posición GPS y un rastro grabado.');rec=false;save('rec',false);label();let best=0;trail.forEach((p,i)=>{if(dist(me,p)<dist(me,trail[best]))best=i});backI=best;paint()};
+$('share').onclick=async()=>{const p=pins.find(q=>q.id===target);if(!p)return alert('Elige un pin primero.');const text=`${p.name}: https://maps.google.com/?q=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;try{navigator.share?await navigator.share({text}):(await navigator.clipboard.writeText(text),alert('Enlace copiado.'))}catch{}};
+let drag=null;
+$('cv').onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,p:{...pan},moved:false};e.target.setPointerCapture(e.pointerId)};
+$('cv').onpointermove=e=>{const c=e.target;if(!drag||!c.toGeo)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>8)drag.moved=true;if(!drag.moved)return;const k=zoom*111.32,l=(me||trail.at(-1)||pins[0]).lat;pan={lat:drag.p.lat+dy/k,lon:drag.p.lon-dx/(k*Math.cos(rad(l)))};draw()};
+$('cv').onpointerup=e=>{const c=e.target,r=c.getBoundingClientRect();if(drag&&!drag.moved&&c.toGeo){addPin(c.toGeo(e.clientX-r.left,e.clientY-r.top));draw()}drag=null};
+$('cv').onpointercancel=()=>drag=null;
+$('zi').onclick=()=>{zoom=Math.min(16,zoom*2);draw()};
+$('zo').onclick=()=>{zoom=Math.max(.015,zoom/2);draw()};
+$('clear').onclick=()=>{if(confirm('¿Borrar todo el rastro?')){trail=[];backI=null;gap=true;save('trail',trail);draw();paint()}};
+
+function apply(){
+ const t=THEMES[cfg.theme]||THEMES['Noche azul'],s=document.documentElement.style;
+ ['--bg','--fg','--pn'].forEach((v,i)=>s.setProperty(v,t[i]));
+ const night=cfg.theme==='Nocturno rojo';
+ s.setProperty('--ac',night?t[3]:cfg.ac);s.setProperty('--as',cfg.size+'vw');s.fontSize=cfg.font+'px';s.setProperty('--bh',cfg.bh+'px');
+ ['bg','fg','pn'].forEach((k,i)=>{const v=!night&&cfg.col[k]||t[i];s.setProperty('--'+k,v);$('c-'+k).value=v.length===4?v.replace(/\w/g,'$&$&'):v});label();
+ document.body.classList.toggle('night',night);document.body.classList.toggle('carbon',cfg.theme==='Carbono');
+ $('arrow').firstElementChild.setAttribute('d',SHAPES[cfg.shape]||SHAPES['Clásica']);
+}
+Object.keys(THEMES).forEach(n=>$('theme').add(new Option(n)));
+Object.keys(SHAPES).forEach(n=>$('shape').add(new Option(n)));
+CRUMBS.forEach((c,i)=>$('crumb').add(new Option(c,i)));
+['theme','ac','shape','size','font','crumb','hap','adj'].forEach(k=>{$(k).value=cfg[k];$(k).oninput=()=>{cfg[k]=$(k).value;if(k==='theme'){cfg.col={};cfg.ac=THEMES[cfg.theme][3];$('ac').value=cfg.ac}save('cfg',cfg);apply()}});
+
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({pins,trail,cfg})]));a.download='aqui-s-respaldo.json';a.click()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{
+ const d=JSON.parse(await e.target.files[0].text()),ok=p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon);
+ if(!Array.isArray(d.pins)||!Array.isArray(d.trail)||![...d.pins,...d.trail].every(ok))throw 0;
+ if(!confirm('Esto reemplaza tus pines y rastro actuales. ¿Continuar?'))return;
+ save('pins',d.pins.map((p,i)=>({id:Number(p.id)||i+1,name:String(p.name).slice(0,60),icon:ICONS.includes(p.icon)?p.icon:'📍',lat:p.lat,lon:p.lon,acc:+p.acc||undefined})));
+ save('trail',d.trail);if(d.cfg&&typeof d.cfg==='object')save('cfg',d.cfg);location.reload();
+}catch{alert('Ese archivo no es un respaldo válido.')}};
+
+const TXT={};['start','pin','rec','back','share','pk','coord','zo','zi','clear','center','rev','exp','imp'].forEach(id=>TXT[id]=$(id));
+document.querySelectorAll('nav button').forEach(b=>TXT['nav-'+b.dataset.v]=b);
+const ORIG=Object.fromEntries(Object.entries(TXT).map(([k,b])=>[k,b.textContent]));
+function label(){for(const k in ORIG)if(!(k==='pin'&&avg))TXT[k].textContent=k==='rec'&&rec?'Detener rastro':String(cfg.txt?.[k]||ORIG[k])}
+Object.entries(ORIG).forEach(([k,v])=>$('tsel').add(new Option(v,k)));
+$('tedit').onclick=()=>{const k=$('tsel').value,v=prompt('Texto nuevo (vacío = original)',TXT[k].textContent);if(v===null)return;cfg.txt[k]=v.slice(0,30);save('cfg',cfg);label()};
+$('reset').onclick=()=>{if(confirm('¿Restablecer colores, textos y tamaños? Tus pines no se tocan.')){save('cfg',{});location.reload()}};
+['bg','fg','pn'].forEach(k=>$('c-'+k).oninput=e=>{cfg.col[k]=e.target.value;save('cfg',cfg);apply()});
+$('bh').value=cfg.bh;$('bh').oninput=()=>{cfg.bh=$('bh').value;save('cfg',cfg);apply()};
+
+$('center').onclick=()=>{pan={lat:0,lon:0};draw()};
+$('rev').onclick=()=>{if(trail.length<2)return;const g=trail.map(p=>p.gap);trail.reverse().forEach((p,i)=>p.gap=i?g[g.length-i]:true);backI=null;gap=true;save('trail',trail);draw();paint()};
+$('gin').onclick=()=>$('gfile').click();
+$('gfile').onchange=async e=>{try{
+ const x=new DOMParser().parseFromString(await e.target.files[0].text(),'application/xml'),q=(n,t)=>[...n.getElementsByTagName(t)];
+ const name=n=>(q(n,'name')[0]?.textContent||'Importado').slice(0,60),gp=n=>({lat:+n.getAttribute('lat'),lon:+n.getAttribute('lon')});
+ const kc=n=>(q(n,'coordinates')[0]?.textContent||'').trim().split(/\s+/).map(v=>{const [lon,lat]=v.split(',').map(Number);return {lat,lon}});
+ const P=q(x,'wpt').map(n=>({...gp(n),name:name(n)})),T=['trkseg','rte'].flatMap(t=>q(x,t)).map(n=>[...q(n,'trkpt'),...q(n,'rtept')].map(gp));
+ q(x,'Placemark').forEach(n=>{if(q(n,'Point').length)P.push({...kc(n)[0],name:name(n)});q(n,'LineString').forEach(l=>T.push(kc(l)))});
+ const np=P.filter(okP),nt=T.flatMap(a=>a.filter(okP).map((p,i)=>({...p,gap:!i})));
+ if(!np.length&&!nt.length)throw 0;
+ if(!confirm(`Se añadirán ${np.length} pines y ${nt.length} puntos de ruta. ¿Continuar?`))return;
+ pins.push(...np.map((p,i)=>({...p,id:Date.now()+i,icon:'📍'})));trail=trail.concat(nt).slice(-20000);gap=true;
+ save('pins',pins);save('trail',trail);renderPins();draw();paint();
+}catch{alert('No pude leer ese archivo. Usa GPX o KML (no KMZ).')}finally{e.target.value=''}};
+$('gout').onclick=()=>{const esc=t=>String(t).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])),ll=p=>`lat="${p.lat}" lon="${p.lon}"`;
+ const seg=trail.map((p,i)=>(i&&p.gap?'</trkseg><trkseg>':'')+`<trkpt ${ll(p)}/>`).join('');
+ const g=`<?xml version="1.0"?><gpx version="1.1" creator="Aquí S" xmlns="http://www.topografix.com/GPX/1/1">${pins.map(p=>`<wpt ${ll(p)}><name>${esc(p.name)}</name></wpt>`).join('')}<trk><trkseg>${seg}</trkseg></trk></gpx>`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([g],{type:'application/gpx+xml'}));a.download='aqui-s.gpx';a.click()};
+
+let tap=0;
+$('pk').onclick=()=>{$('pocket').hidden=false;awake()};
+$('pocket').onclick=()=>{const n=Date.now();if(n-tap<400)$('pocket').hidden=true;tap=n};
+setInterval(()=>{
+ const age=me?Math.round((Date.now()-me.t)/1000):0;
+ if(age>15)$('gps').textContent=`⚠️ Última posición hace ${age} s (±${Math.round(me.acc)} m)`;
+ let m=0;trail.forEach((p,i)=>{if(i&&!p.gap)m+=dist(trail[i-1],p)});
+ $('stats').textContent=trail.length?`Rastro: ${fmt(m)}${rec?' · grabando':''}`:'';
+ $('pn').textContent=$('name').textContent;$('pd').textContent=$('dist').textContent+(age>15?' (antigua)':'');
+},2000);
+
+apply();paint();
+if(rec)$('gps').textContent='Tenías una grabación activa: toca «Activar GPS y brújula» para continuarla.';
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
